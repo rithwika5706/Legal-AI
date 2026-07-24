@@ -36,3 +36,6 @@ class CaseContext(BaseModel):
 
     # Final Answer
     final_response: str | None = None
+
+    rag_results: str
+    missing_information: MissingInformationResult | None = None
