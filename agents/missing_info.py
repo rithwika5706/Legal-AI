@@ -1,5 +1,7 @@
 import json
 
+from crewai import Crew, Process, Task
+
 from agents.base_agent import BaseAgent
 from models.case_context import CaseContext
 from models.missing_information import MissingInformationResult
@@ -16,8 +18,9 @@ Your responsibility is to determine whether sufficient information is available
 to perform a complete legal analysis.
 
 Carefully read:
-1. The case summary.
-2. The case analysis.
+
+1. The case details.
+2. The legal analysis.
 3. The relevant legal provisions retrieved from the legal database.
 
 Identify any missing:
@@ -37,9 +40,9 @@ If enough information is available, set
 "sufficient_information" to true.
 
 Otherwise, set it to false and generate clear follow-up
-questions that should be asked to the user.
+questions.
 
-Return ONLY valid JSON in the following format:
+Return ONLY valid JSON.
 
 {
     "sufficient_information": true,
@@ -52,49 +55,128 @@ Do not include markdown.
 Do not explain anything outside the JSON.
 """
 
+
     def __init__(self):
-        super().__init__(
+
+        super().__init__()
+
+        self.agent = self.create_agent(
+
             role="Missing Information Specialist",
-            goal="Identify missing legal information before further legal research.",
-            backstory=(
-                "You are an experienced legal intake officer who reviews cases "
-                "before they are assigned to lawyers. You identify missing facts "
-                "and ensure the case contains enough information for accurate "
-                "legal research."
-            ),
+
+            goal="""
+Identify missing legal information before legal research.
+
+Determine whether enough information exists
+for accurate legal analysis.
+""",
+
+            backstory="""
+You are an experienced legal intake specialist.
+
+You review legal cases before lawyers analyze them.
+Your job is to identify missing facts, evidence,
+documents, parties, dates, jurisdiction, and other
+important legal details.
+""",
         )
 
-    def build_prompt(self, context: CaseContext) -> str:
+
+    def build_prompt(
+        self,
+        context: CaseContext,
+    ) -> str:
+
         return f"""
 {self.SYSTEM_PROMPT}
 
-Case Summary
+Case Details
 ------------
-{context.summary}
+
+{context.combined_text}
+
 
 Case Analysis
 -------------
+
 {context.analysis}
+
 
 Relevant Legal Provisions
 -------------------------
+
 {context.rag_results}
 """
 
-    def run(self, context: CaseContext) -> MissingInformationResult:
+
+    def run(
+        self,
+        context: CaseContext,
+    ) -> MissingInformationResult:
 
         prompt = self.build_prompt(context)
 
-        response = self.llm.invoke(prompt)
 
-        content = response.content.strip()
+        task = Task(
 
-        # Remove markdown if the model returns it
+            description=prompt,
+
+            expected_output="""
+Valid JSON containing:
+
+sufficient_information,
+missing_items,
+follow_up_questions,
+reasoning
+""",
+
+            agent=self.agent,
+        )
+
+
+        crew = Crew(
+
+            agents=[
+                self.agent
+            ],
+
+            tasks=[
+                task
+            ],
+
+            process=Process.sequential,
+
+            verbose=False,
+        )
+
+
+        result = crew.kickoff()
+
+
+        content = str(result).strip()
+
+
         if content.startswith("```json"):
-            content = content.replace("```json", "").replace("```", "").strip()
+
+            content = (
+                content
+                .replace("```json", "")
+                .replace("```", "")
+                .strip()
+            )
+
         elif content.startswith("```"):
+
             content = content.replace("```", "").strip()
+
 
         data = json.loads(content)
 
-        return MissingInformationResult(**data)
+
+        output = MissingInformationResult(**data)
+
+
+        context.missing_information = output
+
+
+        return output

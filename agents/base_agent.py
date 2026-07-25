@@ -1,22 +1,43 @@
-from crewai import Agent
-
-from llm import llm
+from crewai import LLM
 
 
 class BaseAgent:
 
-    def create_agent(
+    def __init__(self):
+
+        self.llm = LLM(
+            model="gemini/gemini-3.1-flash-lite",
+            temperature=0.1
+        )
+
+
+    def run_llm(
         self,
-        role: str,
-        goal: str,
-        backstory: str,
+        system_prompt: str,
+        user_prompt: str
     ):
 
-        return Agent(
-            role=role,
-            goal=goal,
-            backstory=backstory,
-            llm=llm,
-            verbose=True,
-            allow_delegation=False,
+        prompt = f"""
+SYSTEM:
+{system_prompt}
+
+
+USER:
+{user_prompt}
+"""
+
+        response = self.llm.call(
+            prompt
         )
+
+        return response
+
+    def parse_json(self, response):
+
+        if "```json" in response:
+            response = response.replace("```json","")
+            response = response.replace("```","")
+
+        data=json.loads(response)
+
+        return data

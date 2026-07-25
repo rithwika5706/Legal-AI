@@ -4,11 +4,22 @@ from models.case_context import CaseContext
 
 def main():
     context = CaseContext(
-        summary="""
+        prompt="Rahul was terminated from his company without any notice.",
+        documents=[],
+        combined_text="""
 Rahul was terminated from his company without any notice.
 He claims the termination was illegal.
 """,
-        analysis="""
+        metadata={},
+        rag_results="""
+Industrial Disputes Act:
+Termination of a workman generally requires compliance with statutory procedures.
+Notice, compensation, and employer-employee relationship are important.
+"""
+    )
+
+    # Analyzer output
+    context.analysis = """
 Domain: Labour Law
 
 Parties:
@@ -24,13 +35,7 @@ Evidence:
 
 Requested Relief:
 - Reinstatement.
-""",
-        rag_results="""
-Industrial Disputes Act:
-Termination of a workman generally requires compliance with statutory procedures.
-Notice, compensation, and employer-employee relationship are important.
 """
-    )
 
     agent = MissingInformationAgent()
 

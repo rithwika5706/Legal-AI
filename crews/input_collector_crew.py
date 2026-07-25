@@ -10,29 +10,46 @@ from models.input_collector_result import InputCollectorResult
 class InputCollectorCrew:
 
     def __init__(self):
-        self.collector = InputCollectorAgent()
 
-    def build_input_collector_task(
+        self.agent = InputCollectorAgent()
+
+
+    def run(
         self,
         prompt: str,
-        extracted_text: str,
+        documents: list,
         metadata: dict,
-    ) -> Task:
+    ):
 
-        return Task(
+        documents_text = "\n\n".join(
+            [
+                doc.text
+                for doc in documents
+            ]
+        )
+
+
+        task = Task(
+
             description=f"""
 You are the Input Collector Agent for a Legal AI system.
 
 You are given:
 
 User Prompt:
+
 {prompt}
 
+
 Extracted Documents:
-{extracted_text}
+
+{documents_text}
+
 
 Metadata:
+
 {metadata}
+
 
 Your responsibilities:
 
@@ -46,51 +63,66 @@ Your responsibilities:
 
 Return ONLY valid JSON.
 """,
+
             expected_output="""
-{
-    "user_intent": "...",
-    "initial_summary": "...",
-    "legal_domain": "...",
-    "warnings": [],
-    "document_status": "valid"
-}
+A structured JSON object containing:
+
+- user_intent
+- initial_summary
+- legal_domain
+- warnings
+- document_status
 """,
-            agent=self.collector.agent,
+
+            agent=self.agent.agent,
         )
 
-    def run(
-        self,
-        prompt: str,
-        documents,
-        extracted_text: str,
-        metadata: dict,
-    ) -> CaseContext:
-
-        task = self.build_input_collector_task(
-            prompt,
-            extracted_text,
-            metadata,
-        )
 
         crew = Crew(
-            agents=[self.collector.agent],
-            tasks=[task],
+
+            agents=[
+                self.agent.agent
+            ],
+
+            tasks=[
+                task
+            ],
+
             process=Process.sequential,
-            verbose=True,
         )
+
 
         result = crew.kickoff()
 
-        ai_result = InputCollectorResult.model_validate(
-            json.loads(str(result))
+
+        data = json.loads(str(result))
+
+
+        input_result = InputCollectorResult(**data)
+
+
+        combined_text = "\n\n".join(
+            [
+                doc.text
+                for doc in documents
+            ]
         )
 
+
         context = CaseContext(
+
             prompt=prompt,
+
             documents=documents,
-            combined_text=extracted_text,
+
+            combined_text=combined_text,
+
             metadata=metadata,
-            ai_result=ai_result,
+
+            input_result=input_result,
+
+            rag_results=""
         )
+
 
         return context
