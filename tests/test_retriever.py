@@ -1,4 +1,4 @@
-from rag.retriever import HybridRetriever
+from rag.hybrid_retriever import HybridRetriever
 
 
 def main():

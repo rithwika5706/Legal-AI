@@ -3,6 +3,16 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
+class DocumentStatus(BaseModel):
+    status: str = Field(
+        description="Overall document status such as ok, empty, partial, unreadable."
+    )
+
+    message: str = Field(
+        description="Explanation of the document status."
+    )
+
+
 class InputCollectorResult(BaseModel):
     user_intent: str = Field(
         description="The user's primary objective."
@@ -14,7 +24,7 @@ class InputCollectorResult(BaseModel):
 
     legal_domain: Optional[str] = Field(
         default=None,
-        description="Likely legal domain if it can be identified from the inputs."
+        description="Likely legal domain if it can be identified."
     )
 
     warnings: List[str] = Field(
@@ -22,6 +32,6 @@ class InputCollectorResult(BaseModel):
         description="Warnings such as unreadable or empty documents."
     )
 
-    document_status: str = Field(
-        description="Overall document status."
+    document_status: DocumentStatus = Field(
+        description="Overall document processing status."
     )

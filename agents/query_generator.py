@@ -37,21 +37,37 @@ Schema:
         context: CaseContext,
     ) -> list[str]:
 
+        summary = (
+            context.analysis.summary
+            if context.analysis
+            else context.prompt
+        )
+
+        legal_domain = ""
+
+        if context.classification:
+            if hasattr(context.classification, "primary_domain"):
+                legal_domain = context.classification.primary_domain
+            elif hasattr(context.classification, "legal_domain"):
+                legal_domain = context.classification.legal_domain
+            else:
+                legal_domain = str(context.classification)
+
         prompt = f"""
-Case Summary:
+Case Summary
 
-{context.summary}
+{summary}
 
-Case Classification:
+Legal Domain
 
-{context.classification}
+{legal_domain}
 """
 
         response = self.run_llm(
             self.SYSTEM_PROMPT,
-            prompt
+            prompt,
         )
 
         data = json.loads(response)
-        
+
         return data["queries"]

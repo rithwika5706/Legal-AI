@@ -74,31 +74,13 @@ class ResearchCrew:
         context: CaseContext,
     ) -> ResearchResult:
 
-        # Generate multiple search queries
         queries = self.query_generator.run(context)
 
-        # Retrieve and merge relevant documents
-        retrieved_context, retrieved_docs = self._retrieve_documents(
+        retrieved_context, _ = self._retrieve_documents(
             queries
         )
 
-        task = Task(
-            description="""
-            Organize the retrieved legal materials into a structured research report.
-            """,
-            expected_output="""
-            A structured ResearchResult containing legal authorities,
-            case laws, legal principles, retrieved chunks,
-            and an overall confidence score.
-            """,
-            agent=self.agent.agent,
-        )
-
-        Crew(
-            agents=[self.agent.agent],
-            tasks=[task],
-            process=Process.sequential,
-        )
+        context.rag_results = retrieved_context
 
         return self.agent.run(
             context=context,

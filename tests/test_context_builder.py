@@ -1,4 +1,4 @@
-from rag.retriever import HybridRetriever
+from rag.hybrid_retriever import HybridRetriever
 from rag.reranker import LegalReranker
 from rag.context_builder import LegalContextBuilder
 

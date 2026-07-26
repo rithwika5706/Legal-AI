@@ -1,5 +1,5 @@
 import json
-
+import re
 from agents.base_agent import BaseAgent
 from models.case_context import CaseContext
 from models.research_result import ResearchResult
@@ -57,7 +57,13 @@ Return exactly this schema:
     }
   ],
   "legal_principles": [],
-  "retrieved_chunks": [],
+  "retrieved_chunks": [
+        {
+        "source": "document path",
+        "content": "supporting text",
+        "score": 0.0
+        }
+    ],
   "confidence": 0.0
 }
 """
@@ -68,26 +74,47 @@ Return exactly this schema:
         retrieved_context: str,
     ) -> ResearchResult:
 
+        summary = (
+            context.analysis.summary
+            if context.analysis
+            else context.prompt
+        )
+
+        classification = ""
+
+        if context.classification:
+            classification = context.classification.model_dump_json(
+                indent=2
+            )
+
         prompt = f"""
-Case Summary
+    CASE SUMMARY
 
-{context.summary}
+    {summary}
 
+    ----------------------------------------
 
-Case Classification
+    CASE CLASSIFICATION
 
-{context.classification}
+    {classification}
 
+    ----------------------------------------
 
-Retrieved Legal Documents
+    RETRIEVED LEGAL DOCUMENTS
 
-{retrieved_context}
-"""
+    {retrieved_context}
+    """
 
         response = self.run_llm(
             self.SYSTEM_PROMPT,
-            prompt
+            prompt,
         )
+        response = response.strip()
+
+        match = re.search(r"\{.*\}", response, re.DOTALL)
+
+        if match:
+            response = match.group(0)
 
         data = json.loads(response)
 

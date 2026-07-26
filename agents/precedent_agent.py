@@ -7,146 +7,135 @@ from models.precedent_result import PrecedentResult
 
 class PrecedentAgent(BaseAgent):
 
-    """
-    AI Agent responsible for judicial precedent analysis.
-    """
-
-
     SYSTEM_PROMPT = """
+You are an expert legal precedent research specialist.
 
-You are an autonomous legal precedent research agent.
+Your task is to identify judicial precedents relevant to the given legal dispute.
 
-Your goal:
+You are provided with:
 
-Find and analyze judicial precedents relevant to a legal dispute.
+1. Case summary
+2. Case classification
+3. Legal research
+4. Retrieved judicial documents
 
-You have access to:
+Identify:
 
-1. Case facts
-2. Legal issues
-3. Research results
-4. Retrieved legal documents
-
-
-You must:
-
-1. Understand the dispute.
-2. Identify legal questions.
-3. Analyze supplied judgments.
-4. Extract legal principles.
-5. Compare facts with precedent facts.
-6. Determine whether precedent supports or weakens the client.
-
+- Relevant precedents
+- Citation
+- Court
+- Year
+- Legal principle
+- Short summary
+- Applicability to the present dispute
 
 Rules:
 
-- Never invent cases.
-- Never create fake citations.
-- Only use supplied documents.
-- If evidence is insufficient return empty list.
+- Never invent judgments.
+- Never fabricate citations.
+- Use ONLY the supplied documents.
+- If no precedent exists, return an empty list.
+- Always return ALL fields in the JSON.
+- Never remove fields even if values are empty.
 
+Return ONLY valid JSON matching this schema:
 
-Return JSON only.
+{
+    "precedents": [
+        {
+            "case_name": "",
+            "citation": "",
+            "court": "",
+            "year": "",
+            "legal_principle": "",
+            "summary": "",
+            "applicability": ""
+        }
+    ],
+    "overall_analysis": "",
+    "confidence": 0.0
+}
+
+If no precedents are found, return:
+
+{
+    "precedents": [],
+    "overall_analysis": "No relevant precedents found.",
+    "confidence": 0.0
+}
 """
-
-
-    def __init__(self):
-
-        super().__init__()
-
-        self.memory = []
-
-
-    def analyze_case(self, context):
-
-        """
-        Agent reasoning step
-        """
-
-        return f"""
-
-Case:
-
-{context.case_summary}
-
-
-Issues:
-
-{context.legal_issues}
-
-"""
-
-
-    def select_documents(
-        self,
-        documents
-    ):
-
-        """
-        Agent decides which documents matter
-        """
-
-        return documents[:10]
-
 
     def run(
         self,
         context: CaseContext,
-        retrieved_documents:list[str]
-    ):
+        retrieved_documents: list[str],
+    ) -> PrecedentResult:
 
-
-        # 1. Agent reasoning
-
-        case_analysis = self.analyze_case(
-            context
+        summary = (
+            context.analysis.summary
+            if context.analysis
+            else context.prompt
         )
 
+        classification = ""
 
-        # 2. Agent selects evidence
+        if context.classification:
+            classification = context.classification.model_dump_json(
+                indent=2
+            )
 
-        relevant_docs = self.select_documents(
-            retrieved_documents
-        )
+        research = ""
 
+        if context.research_result:
+            research = context.research_result.model_dump_json(
+                indent=2
+            )
 
-        # 3. Agent calls LLM
+        prompt = f"""
+CASE SUMMARY
 
-        prompt=f"""
+{summary}
 
-{case_analysis}
+----------------------------------------
 
+CASE CLASSIFICATION
 
-Research:
+{classification}
 
-{context.research_result}
+----------------------------------------
 
+LEGAL RESEARCH
 
-Documents:
+{research}
 
-{chr(10).join(relevant_docs)}
+----------------------------------------
 
+RETRIEVED JUDICIAL DOCUMENTS
+
+{chr(10).join(retrieved_documents)}
 """
-
 
         response = self.run_llm(
             self.SYSTEM_PROMPT,
-            prompt
+            prompt,
         )
 
+        data = json.loads(response)
 
-        # 4. Memory
-
-        self.memory.append(
-            {
-                "case":context.case_summary,
-                "result":response
-            }
+        # Safety layer for LLM missing fields
+        data.setdefault(
+            "precedents",
+            []
         )
 
-
-        # 5. Structured output
-
-        return PrecedentResult(
-            **json.loads(response)
+        data.setdefault(
+            "overall_analysis",
+            "No relevant precedents found."
         )
+
+        data.setdefault(
+            "confidence",
+            0.0
+        )
+
+        return PrecedentResult(**data)

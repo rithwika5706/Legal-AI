@@ -1,79 +1,83 @@
+import json
+
 from agents.base_agent import BaseAgent
-from models.case_classification import CaseClassification
+from models.case_context import CaseContext
+from models.classification_result import ClassificationResult
 
 
 class ClassifierAgent(BaseAgent):
 
-    def __init__(self):
+    SYSTEM_PROMPT = """
+You are an Indian Legal Classification Expert.
 
-        super().__init__()
+Analyze the legal case and classify it.
 
-        self.agent = self.create_agent(
+Return ONLY valid JSON.
 
-            role="Indian Legal Classification Expert",
+Format:
 
-            goal="""
-Analyze a legal case and classify it into the correct legal domain,
-matter type, case category, jurisdiction, and urgency.
-
-Do not solve the case.
-Do not provide legal advice.
-Only classify the legal issue accurately for downstream agents.
-""",
-
-            backstory="""
-You are an expert Indian legal classification system.
-
-You have extensive experience analyzing legal complaints,
-petitions, FIRs, contracts, disputes, notices, and court documents.
-
-Your responsibility is to identify:
-
-- Primary legal area
-- Secondary legal area
-- Matter type
-- Case category
-- Jurisdiction
-- Urgency level
-- Confidence score
-
-Supported primary areas:
-
-Family Law
-Criminal Law
-Property Law
-Labour Law
-Consumer Law
-Contract Law
-Corporate Law
-Constitutional Law
-Tax Law
-Intellectual Property
-Cyber Law
-Motor Vehicle Law
-Environmental Law
-Other
+{
+    "primary_area": "",
+    "secondary_area": "",
+    "matter_type": "",
+    "case_category": "",
+    "jurisdiction": "",
+    "urgency": "",
+    "confidence": 0.0
+}
 
 Rules:
+- Do not provide legal advice.
+- Do not invent facts.
+- Use only the provided information.
+"""
 
-- Do not assume facts.
-- Use only information present in the case.
-- Secondary area may be empty.
-- Matter type must be specific.
-- Case category must be:
-  Civil
-  Criminal
-  Regulatory
+    def __init__(self):
+        super().__init__()
 
-- Jurisdiction should be India unless another jurisdiction is explicitly mentioned.
+    def build_prompt(self, context: CaseContext) -> str:
 
-- Urgency must be:
-  Low
-  Normal
-  High
+        return f"""
+{self.SYSTEM_PROMPT}
 
-If information is missing, leave fields empty.
-""",
+CASE SUMMARY
+============
 
-            response_format=CaseClassification
+{context.analysis.summary}
+
+FULL ANALYSIS
+=============
+
+{context.analysis.model_dump_json(indent=2)}
+"""
+
+    def run(self, context: CaseContext) -> ClassificationResult:
+
+        prompt = self.build_prompt(context)
+
+        response = self.run_llm(
+            system_prompt=self.SYSTEM_PROMPT,
+            user_prompt=prompt
         )
+
+        content = response.strip()
+
+        if content.startswith("```json"):
+            content = content.replace("```json", "").replace("```", "").strip()
+        elif content.startswith("```"):
+            content = content.replace("```", "").strip()
+
+        try:
+            data = json.loads(content)
+        except Exception:
+            data = {
+                "primary_area": "Other",
+                "secondary_area": "",
+                "matter_type": "",
+                "case_category": "",
+                "jurisdiction": "India",
+                "urgency": "Normal",
+                "confidence": 0.0
+            }
+
+        return ClassificationResult(**data)

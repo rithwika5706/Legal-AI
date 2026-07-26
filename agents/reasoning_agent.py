@@ -2,9 +2,7 @@ import json
 
 from agents.base_agent import BaseAgent
 from models.case_context import CaseContext
-from models.research_result import ResearchResult
-from models.precedent_result import PrecedentResult
-from models.legal_reasoning import LegalReasoningResult
+from models.reasoning_result import ReasoningResult
 
 
 class ReasoningAgent(BaseAgent):
@@ -15,6 +13,7 @@ You are an experienced legal reasoning expert.
 You are NOT responsible for legal research.
 
 You are given:
+
 1. Case facts
 2. Legal research
 3. Relevant precedents
@@ -28,35 +27,40 @@ Your job is to:
 - Consider counterarguments.
 - Predict the likely legal outcome.
 
-Do NOT invent facts or citations.
+Never invent laws or citations.
 
-Return ONLY this JSON format:
-
-{
-  "issues": [],
-  "applicable_laws": [],
-  "reasoning": "",
-  "strengths": [],
-  "weaknesses": [],
-  "counterarguments": [],
-  "likely_outcome": "",
-  "confidence": 0.0
-}
-
-Do not change the field names.
-Do not create nested objects.
+Return ONLY valid JSON.
 """
-    def analyze(
+
+    def run(
         self,
         context: CaseContext,
-        research: ResearchResult,
-        precedents: PrecedentResult,
-    ) -> LegalReasoningResult:
+    ) -> ReasoningResult:
+
+        summary = (
+            context.analysis.summary
+            if context.analysis
+            else context.prompt
+        )
+
+        research = ""
+
+        if context.research_result:
+            research = context.research_result.model_dump_json(
+                indent=2
+            )
+
+        precedents = ""
+
+        if context.precedent_result:
+            precedents = context.precedent_result.model_dump_json(
+                indent=2
+            )
 
         prompt = f"""
-USER PROMPT
+CASE SUMMARY
 
-{context.prompt}
+{summary}
 
 ----------------------------------------
 
@@ -68,34 +72,20 @@ CASE DOCUMENTS
 
 LEGAL RESEARCH
 
-{research.model_dump_json(indent=2)}
+{research}
 
 ----------------------------------------
 
 PRECEDENTS
 
-{precedents.model_dump_json(indent=2)}
+{precedents}
 """
 
         response = self.run_llm(
             self.SYSTEM_PROMPT,
-            prompt
+            prompt,
         )
 
         data = json.loads(response)
 
-        if "legal_analysis" in data:
-            data = data["legal_analysis"]
-
-        if "application_of_law" in data:
-            data["reasoning"] = data.pop("application_of_law")
-
-        if "outcome_prediction" in data:
-            data["likely_outcome"] = data.pop("outcome_prediction")
-
-        data.setdefault("issues", [])
-        data.setdefault("applicable_laws", [])
-        data.setdefault("counterarguments", [])
-        data.setdefault("confidence", 0.0)
-
-        return LegalReasoningResult(**data)
+        return ReasoningResult(**data)

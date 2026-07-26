@@ -1,108 +1,308 @@
+from pathlib import Path
+import os
+import tempfile
+
+import streamlit as st
+
+from tools.file_loader import FileLoader
+
 from crews.input_collector_crew import InputCollectorCrew
 from crews.analyzer_crew import AnalyzerCrew
-from crews.missing_information_crew import MissingInformationCrew
+from crews.missing_info_crew import MissingInformationCrew
 from crews.classifier_crew import ClassifierCrew
-from crews.research_crew import ResearchCrew
+from crews.researcher_crew import ResearchCrew
 from crews.precedent_crew import PrecedentCrew
+from crews.legal_reasoning_crew import LegalReasoningCrew
+from crews.draft_generator_crew import DraftGeneratorCrew
+from crews.verification_crew import VerificationCrew
 
 
-def main():
+st.set_page_config(
+    page_title="Legal AI Assistant",
+    page_icon="⚖️",
+    layout="wide",
+)
 
-    prompt = (
-        "My landlord did not return my security deposit."
-    )
+st.title("⚖️ Legal AI Assistant")
+st.caption("AI-powered Legal Analysis using Multi-Agent Architecture")
 
-    files = [
-        "data/lease.pdf",
-        "data/chat.png",
-    ]
+st.divider()
 
-    # ----------------------------
-    # Input Collection
-    # ----------------------------
-    input_collector = InputCollectorCrew()
+user_prompt = st.text_area(
+    "Describe your legal issue",
+    height=220,
+    placeholder="Explain your legal problem in as much detail as possible..."
+)
 
-    context = input_collector.run(
-        prompt=prompt,
-        files=files,
-    )
+uploaded_files = st.file_uploader(
+    "Upload Supporting Documents",
+    type=[
+        "pdf",
+        "docx",
+        "txt",
+        "png",
+        "jpg",
+        "jpeg",
+    ],
+    accept_multiple_files=True,
+)
 
-    # ----------------------------
-    # Analysis
-    # ----------------------------
-    analyzer = AnalyzerCrew()
-    context.analysis = analyzer.run(context)
+if st.button("Analyze Case", type="primary"):
 
-    # ----------------------------
-    # Missing Information
-    # ----------------------------
-    missing_info = MissingInformationCrew()
-    context.missing_information = missing_info.run(context)
+    if not user_prompt.strip():
+        st.error("Please describe your legal problem.")
+        st.stop()
 
-    # ----------------------------
-    # Classification
-    # ----------------------------
-    classifier = ClassifierCrew()
-    context.classification = classifier.run(context)
+    temp_paths = []
 
-    # ----------------------------
-    # Research
-    # ----------------------------
-    researcher = ResearchCrew()
-    context.research_result = researcher.run(context)
+    try:
 
-    # ----------------------------
-    # Precedents
-    # ----------------------------
-    precedent = PrecedentCrew()
-    context.precedent_result = precedent.run(context)
+        # ----------------------------------------------------
+        # Save Uploaded Files
+        # ----------------------------------------------------
 
-    # ==================================================
-    # OUTPUT
-    # ==================================================
+        for uploaded_file in uploaded_files:
 
-    print("=" * 80)
-    print("CASE SUMMARY")
-    print("=" * 80)
-    print(context.case_summary)
+            suffix = os.path.splitext(uploaded_file.name)[1]
 
-    print("\n" + "=" * 80)
-    print("LEGAL ISSUES")
-    print("=" * 80)
-    for issue in context.legal_issues:
-        print(f"- {issue}")
+            with tempfile.NamedTemporaryFile(
+                delete=False,
+                suffix=suffix
+            ) as temp_file:
 
-    print("\n" + "=" * 80)
-    print("CLASSIFICATION")
-    print("=" * 80)
-    print(context.classification)
+                temp_file.write(uploaded_file.getbuffer())
+                temp_paths.append(temp_file.name)
 
-    print("\n" + "=" * 80)
-    print("RESEARCH RESULT")
-    print("=" * 80)
-    print(context.research_result)
+        progress = st.progress(0)
+        status = st.empty()
 
-    print("\n" + "=" * 80)
-    print("PRECEDENTS")
-    print("=" * 80)
+        # ----------------------------------------------------
+        # Load Documents
+        # ----------------------------------------------------
 
-    for precedent in context.precedent_result.precedents:
-        print(f"Title      : {precedent.title}")
-        print(f"Citation   : {precedent.citation}")
-        print(f"Court      : {precedent.court}")
-        print(f"Year       : {precedent.year}")
-        print(f"Principle  : {precedent.legal_principle}")
-        print(f"Relevance  : {precedent.relevance}")
-        print(f"Supports   : {precedent.supports_client}")
-        print(f"Summary    : {precedent.summary}")
-        print("-" * 80)
+        status.info("Loading Documents...")
 
-    print("\nOverall Analysis:")
-    print(context.precedent_result.overall_analysis)
+        documents = []
 
-    print("\nConfidence:")
-    print(context.precedent_result.confidence)
+        for i, path in enumerate(temp_paths):
 
+            docs = FileLoader.load(
+                Path(path),
+                upload_order=i + 1,
+            )
 
-if __name__ == "__main__":
-    main()
+            documents.extend(docs)
+
+        metadata = {
+            "total_files": len(temp_paths),
+            "total_pages": len(documents),
+        }
+
+        # ----------------------------------------------------
+        # Input Collector
+        # ----------------------------------------------------
+
+        status.info("Collecting Inputs...")
+
+        input_collector = InputCollectorCrew()
+
+        context = input_collector.run(
+            prompt=user_prompt,
+            documents=documents,
+            metadata=metadata,
+        )
+
+        progress.progress(10)
+
+        # ----------------------------------------------------
+        # Analyzer
+        # ----------------------------------------------------
+
+        status.info("Analyzing Case...")
+
+        analyzer = AnalyzerCrew()
+
+        context.analysis = analyzer.run(context)
+
+        progress.progress(20)
+
+        # ----------------------------------------------------
+        # Missing Information
+        # ----------------------------------------------------
+
+        status.info("Checking Missing Information...")
+
+        missing = MissingInformationCrew()
+
+        context.missing_information = missing.run(context)
+
+        progress.progress(30)
+
+        # ----------------------------------------------------
+        # Classification
+        # ----------------------------------------------------
+
+        status.info("Classifying Legal Domain...")
+
+        classifier = ClassifierCrew()
+
+        context.classification = classifier.run(context)
+
+        progress.progress(40)
+
+        # ----------------------------------------------------
+        # Research
+        # ----------------------------------------------------
+
+        status.info("Performing Legal Research...")
+
+        researcher = ResearchCrew()
+
+        context.research_result = researcher.run(context)
+
+        progress.progress(55)
+
+        # ----------------------------------------------------
+        # Precedent Analysis
+        # ----------------------------------------------------
+
+        status.info("Finding Relevant Precedents...")
+
+        precedent = PrecedentCrew()
+
+        context.precedent_result = precedent.run(context)
+
+        progress.progress(70)
+
+        # ----------------------------------------------------
+        # Legal Reasoning
+        # ----------------------------------------------------
+
+        status.info("Generating Legal Reasoning...")
+
+        reasoning = LegalReasoningCrew()
+
+        context.reasoning = reasoning.run(context)
+
+        progress.progress(82)
+
+        # ----------------------------------------------------
+        # Draft Generation
+        # ----------------------------------------------------
+
+        status.info("Generating Legal Draft...")
+
+        drafter = DraftGeneratorCrew()
+
+        context.draft = drafter.run(context)
+
+        progress.progress(92)
+
+        # ----------------------------------------------------
+        # Verification
+        # ----------------------------------------------------
+
+        status.info("Verifying Final Response...")
+
+        verifier = VerificationCrew()
+
+        context.verification = verifier.run(context)
+
+        context.final_response = context.verification.final_answer
+
+        progress.progress(100)
+
+        status.success("Analysis Completed Successfully!")
+
+        st.divider()
+
+                # ----------------------------------------------------
+        # Display Results
+        # ----------------------------------------------------
+
+        with st.expander("📄 Case Summary", expanded=True):
+            if context.analysis:
+                st.write(context.analysis.summary)
+
+        with st.expander("⚖️ Legal Domain"):
+            if context.classification:
+                if hasattr(context.classification, "primary_domain"):
+                    st.write(context.classification.primary_domain)
+                else:
+                    st.write(context.classification)
+
+        with st.expander("❓ Missing Information"):
+            if context.missing_information:
+                st.json(context.missing_information.model_dump())
+
+        with st.expander("📚 Legal Research"):
+            if context.research_result:
+                if hasattr(context.research_result, "summary"):
+                    st.write(context.research_result.summary)
+                else:
+                    st.write(context.research_result)
+
+        with st.expander("🏛️ Relevant Precedents"):
+
+            if context.precedent_result:
+
+                for p in context.precedent_result.precedents:
+
+                    st.markdown(f"### {p.title}")
+
+                    st.write(f"**Citation:** {p.citation}")
+                    st.write(f"**Court:** {p.court}")
+                    st.write(f"**Year:** {p.year}")
+                    st.write(f"**Legal Principle:** {p.legal_principle}")
+                    st.write(f"**Summary:** {p.summary}")
+
+                    st.divider()
+
+        with st.expander("🧠 Legal Reasoning"):
+            if context.reasoning:
+                if hasattr(context.reasoning, "reasoning"):
+                    st.write(context.reasoning.reasoning)
+                else:
+                    st.write(context.reasoning)
+
+        with st.expander("📝 Draft"):
+            if context.draft:
+                if hasattr(context.draft, "draft_text"):
+                    st.write(context.draft.draft_text)
+                else:
+                    st.write(context.draft)
+
+        with st.expander("✅ Verification"):
+            if context.verification:
+                st.write(context.verification)
+
+        st.divider()
+
+        st.subheader("Final Verified Response")
+
+        if context.final_response:
+            st.write(context.final_response)
+        else:
+            st.info("Verification completed, but no final response was generated.")
+
+        st.download_button(
+            label="📥 Download Response",
+            data=context.final_response or "",
+            file_name="legal_response.txt",
+            mime="text/plain",
+        )
+
+    except Exception as e:
+
+        st.error(f"An error occurred:\n\n{e}")
+
+        st.exception(e)
+
+    finally:
+
+        for path in temp_paths:
+
+            try:
+                os.remove(path)
+            except OSError:
+                pass
