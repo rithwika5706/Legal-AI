@@ -182,7 +182,7 @@ if st.button("Analyze Case", type="primary"):
 
         reasoning = LegalReasoningCrew()
 
-        context.reasoning = reasoning.run(context)
+        context.reasoning_result = reasoning.run(context)
 
         progress.progress(82)
 
@@ -194,7 +194,7 @@ if st.button("Analyze Case", type="primary"):
 
         drafter = DraftGeneratorCrew()
 
-        context.draft = drafter.run(context)
+        context.draft_result = drafter.run(context)
 
         progress.progress(92)
 
@@ -206,9 +206,9 @@ if st.button("Analyze Case", type="primary"):
 
         verifier = VerificationCrew()
 
-        context.verification = verifier.run(context)
+        context.verification_result = verifier.run(context)
 
-        context.final_response = context.verification.final_answer
+        context.final_response = context.verification_result.final_answer
 
         progress.progress(100)
 
@@ -259,22 +259,22 @@ if st.button("Analyze Case", type="primary"):
                     st.divider()
 
         with st.expander("🧠 Legal Reasoning"):
-            if context.reasoning:
-                if hasattr(context.reasoning, "reasoning"):
-                    st.write(context.reasoning.reasoning)
+            if context.reasoning_result:
+                if hasattr(context.reasoning_result, "reasoning"):
+                    st.write(context.reasoning_result.reasoning)
                 else:
-                    st.write(context.reasoning)
+                    st.write(context.reasoning_result)
 
         with st.expander("📝 Draft"):
-            if context.draft:
-                if hasattr(context.draft, "draft_text"):
-                    st.write(context.draft.draft_text)
+            if context.draft_result:
+                if hasattr(context.draft_result, "draft_text"):
+                    st.write(context.draft_result.draft_text)
                 else:
-                    st.write(context.draft)
+                    st.write(context.draft_result)
 
         with st.expander("✅ Verification"):
-            if context.verification:
-                st.write(context.verification)
+            if context.verification_result:
+                st.write(context.verification_result)
 
         st.divider()
 

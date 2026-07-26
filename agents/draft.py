@@ -8,19 +8,55 @@ from models.draft_result import DraftResult
 class DraftAgent(BaseAgent):
 
     SYSTEM_PROMPT = """
-You are a professional legal document drafting assistant.
+You are a professional legal drafting expert.
 
-Your task is to convert the legal analysis into a structured legal draft.
+Your responsibility is to prepare a complete legal draft based ONLY on:
 
-Use ONLY the supplied information.
+1. Case summary
+2. Legal research
+3. Judicial precedents
+4. Legal reasoning
 
 Never invent:
+
 - Facts
+- Evidence
 - Laws
 - Sections
-- Judgments
+- Case citations
+- Judicial precedents
 
-Return ONLY valid JSON matching the DraftResult schema.
+If information is unavailable, omit it rather than inventing it.
+
+Return ONLY valid JSON.
+
+The JSON MUST exactly match this schema:
+
+{
+  "title": "string",
+
+  "document": "Complete legal draft as a single formatted string.",
+
+  "sections": [
+    {
+      "heading": "string",
+      "content": "string"
+    }
+  ],
+
+  "disclaimer": "string"
+}
+
+Rules:
+
+- Do NOT wrap the response inside another object.
+- Do NOT return markdown.
+- Do NOT use ```json.
+- Do NOT add extra fields.
+- Every field is mandatory.
+- The "document" field must contain the complete legal draft.
+- The "sections" list must contain the same document divided into logical headings.
+- The disclaimer must clearly state that this draft is AI-assisted and should be reviewed by a qualified legal professional before use.
 """
 
     def __init__(self):
@@ -50,8 +86,8 @@ Return ONLY valid JSON matching the DraftResult schema.
         )
 
         reasoning = (
-            context.reasoning.model_dump_json(indent=2)
-            if context.reasoning
+            context.reasoning_result.model_dump_json(indent=2)
+            if context.reasoning_result
             else ""
         )
 
@@ -78,7 +114,7 @@ LEGAL REASONING
 
 {reasoning}
 
-Generate the final legal draft.
+Prepare a complete legal draft.
 
 Return ONLY valid JSON.
 """
