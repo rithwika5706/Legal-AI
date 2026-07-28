@@ -29,6 +29,16 @@ Identify:
 - Short summary
 - Applicability to the present dispute
 
+IMPORTANT:
+If the input documents are insufficient, DO NOT explain.
+Return ONLY:
+
+{
+    "precedents": [],
+    "overall_analysis": "Insufficient documents.",
+    "confidence": 0.0
+}
+
 Rules:
 
 - Never invent judgments.
@@ -43,13 +53,14 @@ Return ONLY valid JSON matching this schema:
 {
     "precedents": [
         {
-            "case_name": "",
+            "title": "",
             "citation": "",
             "court": "",
-            "year": "",
+            "year": 0,
             "legal_principle": "",
+            "relevance": "",
             "summary": "",
-            "applicability": ""
+            "supports_client": false
         }
     ],
     "overall_analysis": "",
@@ -120,22 +131,60 @@ RETRIEVED JUDICIAL DOCUMENTS
             prompt,
         )
 
-        data = json.loads(response)
+        # -------------------------------
+        # Clean LLM JSON response
+        # -------------------------------
 
-        # Safety layer for LLM missing fields
-        data.setdefault(
-            "precedents",
-            []
-        )
+        response = response.strip()
 
+        # Remove markdown JSON wrapper if present
+        if response.startswith("```"):
+            response = response.replace("```json", "")
+            response = response.replace("```", "")
+            response = response.strip()
+
+
+        # -------------------------------
+        # Safe JSON parsing
+        # -------------------------------
+
+        try:
+
+            data = json.loads(response)
+
+        except json.JSONDecodeError:
+
+            print("\n========== PRECEDENT AGENT INVALID RESPONSE ==========")
+            print(response)
+            print("=======================================================\n")
+
+            data = {
+                "precedents": [],
+                "overall_analysis": "No relevant precedents found.",
+                "confidence": 0.0
+            }
+
+        # Safety layer
+        data.setdefault("precedents", [])
         data.setdefault(
             "overall_analysis",
             "No relevant precedents found."
         )
+        data.setdefault("confidence", 0.0)
 
-        data.setdefault(
-            "confidence",
-            0.0
-        )
+        # Normalize each precedent
+        for precedent in data["precedents"]:
+            precedent.setdefault("title", "")
+            precedent.setdefault("citation", "")
+            precedent.setdefault("court", "")
+            precedent.setdefault("legal_principle", "")
+            precedent.setdefault("relevance", "")
+            precedent.setdefault("summary", "")
+            precedent.setdefault("supports_client", False)
+
+            try:
+                precedent["year"] = int(precedent.get("year", 0))
+            except (ValueError, TypeError):
+                precedent["year"] = 0
 
         return PrecedentResult(**data)

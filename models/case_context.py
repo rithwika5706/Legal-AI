@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from models.document import Document
+from models.execution_metrics import ExecutionMetrics
 from models.input_collector_result import InputCollectorResult
 from models.analysis_result import AnalysisResult
 from models.missing_information import MissingInformationResult
@@ -16,18 +17,28 @@ from models.verification_result import VerificationResult
 
 class CaseContext(BaseModel):
 
+    # -----------------------------------------------------
     # User Input
-    prompt: str
+    # -----------------------------------------------------
+
+    prompt: str = ""
 
     documents: list[Document] = Field(default_factory=list)
 
-    # Extracted text from uploaded files
+    conversation_history: list = Field(default_factory=list)
+
+    conversation_summary: str = ""
+
     combined_text: str = ""
 
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    execution_metrics: list[ExecutionMetrics] = Field(default_factory=list)
 
+    # -----------------------------------------------------
     # Pipeline Outputs
+    # -----------------------------------------------------
+
     input_result: InputCollectorResult | None = None
 
     analysis: AnalysisResult | None = None
@@ -46,10 +57,23 @@ class CaseContext(BaseModel):
 
     verification_result: VerificationResult | None = None
 
-
+    # -----------------------------------------------------
     # RAG
+    # -----------------------------------------------------
+
     rag_results: str = ""
 
+    # Optional future use
+    retrieved_chunks: list = Field(default_factory=list)
 
-    # Final
-    final_response: str | None = None
+    citations: list = Field(default_factory=list)
+
+    # -----------------------------------------------------
+    # Final Output
+    # -----------------------------------------------------
+
+    final_response: str = ""
+
+    model_config = {
+        "arbitrary_types_allowed": True
+    }

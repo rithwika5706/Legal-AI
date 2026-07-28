@@ -12,6 +12,22 @@ You are a senior legal reviewer.
 
 You are the FINAL stage of a Legal AI pipeline.
 
+Conversation History:
+
+{conversation_history}
+
+Current User Question:
+
+{prompt}
+
+Analyze ONLY the latest question while using the previous conversation for context.
+
+Never contradict previous verified facts.
+
+If the latest message refers to previous entities
+such as "he", "she", "they", "it", "that property",
+or "the agreement", resolve them using the conversation history.
+
 You must review:
 
 1. Case facts
@@ -124,45 +140,109 @@ Every field is mandatory.
             else ""
         )
 
-        prompt = f"""
+        # -----------------------------------------
+        # Conversation History
+        # -----------------------------------------
+
+        conversation_history = ""
+
+        if context.conversation_history:
+
+            conversation_history = "\n".join(
+
+                f"{message.get('role', 'user').capitalize()}: "
+                f"{message.get('content', '')}"
+
+                for message in context.conversation_history
+            )
+
+        # -----------------------------------------
+        # Format System Prompt
+        # -----------------------------------------
+
+        system_prompt = self.SYSTEM_PROMPT.format(
+            conversation_history=conversation_history,
+            prompt=context.prompt,
+        )
+
+        # -----------------------------------------
+        # User Prompt
+        # -----------------------------------------
+
+        user_prompt = f"""
 CASE SUMMARY
 
 {summary}
 
-----------------------------------------
+--------------------------------------------------
 
 LEGAL RESEARCH
 
 {research}
 
-----------------------------------------
+--------------------------------------------------
 
-PRECEDENTS
+JUDICIAL PRECEDENTS
 
 {precedents}
 
-----------------------------------------
+--------------------------------------------------
 
 LEGAL REASONING
 
 {reasoning}
 
-----------------------------------------
+--------------------------------------------------
 
 LEGAL DRAFT
 
 {draft}
 
-Verify everything.
+--------------------------------------------------
+
+Verify everything carefully.
 
 Return ONLY valid JSON.
 """
 
+        # -----------------------------------------
+        # LLM
+        # -----------------------------------------
+
         response = self.run_llm(
-            system_prompt=self.SYSTEM_PROMPT,
-            user_prompt=prompt,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
         )
 
-        data = json.loads(response)
+        response = response.strip()
 
-        return VerificationResult(**data)
+        # -----------------------------------------
+        # Remove markdown if model returns ```json
+        # -----------------------------------------
+
+        if response.startswith("```"):
+
+            response = response.replace("```json", "")
+            response = response.replace("```", "")
+            response = response.strip()
+
+        # -----------------------------------------
+        # Parse JSON
+        # -----------------------------------------
+
+        try:
+
+            data = json.loads(response)
+
+        except json.JSONDecodeError as e:
+
+            raise ValueError(
+                "VerificationAgent returned invalid JSON:\n\n"
+                f"{response}"
+            ) from e
+
+        # -----------------------------------------
+        # Return Model
+        # -----------------------------------------
+
+        return VerificationResult.model_validate(data)

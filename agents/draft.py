@@ -10,6 +10,22 @@ class DraftAgent(BaseAgent):
     SYSTEM_PROMPT = """
 You are a professional legal drafting expert.
 
+Conversation History:
+
+{conversation_history}
+
+Current User Question:
+
+{prompt}
+
+Analyze ONLY the latest question while using the previous conversation for context.
+
+Never contradict previous verified facts.
+
+If the latest message refers to previous entities
+such as "he", "she", "they", "it", "that property",
+or "the agreement", resolve them using the conversation history.
+
 Your responsibility is to prepare a complete legal draft based ONLY on:
 
 1. Case summary

@@ -1,21 +1,39 @@
 from pathlib import Path
-import os
-import tempfile
 
 import streamlit as st
 
-from tools.file_loader import FileLoader
+from chat.database import initialize_database
+from chat.session_manager import SessionManager
+from chat.message_manager import MessageManager
+from chat.conversation import ConversationManager
+from chat.ui import sidebar
+from chat.summarizer import ConversationSummarizer
+from crews.summary_crew import SummaryCrew
+from services.document_service import DocumentService
+from services.legal_pipeline import LegalPipeline
 
-from crews.input_collector_crew import InputCollectorCrew
-from crews.analyzer_crew import AnalyzerCrew
-from crews.missing_info_crew import MissingInformationCrew
-from crews.classifier_crew import ClassifierCrew
-from crews.researcher_crew import ResearchCrew
-from crews.precedent_crew import PrecedentCrew
-from crews.legal_reasoning_crew import LegalReasoningCrew
-from crews.draft_generator_crew import DraftGeneratorCrew
-from crews.verification_crew import VerificationCrew
+# ------------------------------------------------------------
+# Database Initialization
+# ------------------------------------------------------------
 
+initialize_database()
+
+# ------------------------------------------------------------
+# Session Initialization
+# ------------------------------------------------------------
+
+if "current_session" not in st.session_state:
+
+    st.session_state.current_session = SessionManager.create_session(
+        "New Conversation"
+    )
+
+if "context" not in st.session_state:
+    st.session_state.context = None
+
+# ------------------------------------------------------------
+# Streamlit Configuration
+# ------------------------------------------------------------
 
 st.set_page_config(
     page_title="Legal AI Assistant",
@@ -23,19 +41,51 @@ st.set_page_config(
     layout="wide",
 )
 
+# ------------------------------------------------------------
+# Sidebar
+# ------------------------------------------------------------
+
+sidebar()
+
+# ------------------------------------------------------------
+# Header
+# ------------------------------------------------------------
+
 st.title("⚖️ Legal AI Assistant")
-st.caption("AI-powered Legal Analysis using Multi-Agent Architecture")
+
+st.caption(
+    "AI-powered Legal Analysis using Multi-Agent Architecture"
+)
 
 st.divider()
 
-user_prompt = st.text_area(
-    "Describe your legal issue",
-    height=220,
-    placeholder="Explain your legal problem in as much detail as possible..."
+# ------------------------------------------------------------
+# Sidebar Documents
+# ------------------------------------------------------------
+
+st.sidebar.subheader("📂 Uploaded Documents")
+
+documents = DocumentService.get_documents(
+    st.session_state.current_session
 )
 
-uploaded_files = st.file_uploader(
+if documents:
+
+    for doc in documents:
+
+        st.sidebar.write(f"📄 {doc['filename']}")
+
+else:
+
+    st.sidebar.caption("No documents uploaded.")
+
+# ------------------------------------------------------------
+# Upload Documents
+# ------------------------------------------------------------
+
+uploaded_files = st.sidebar.file_uploader(
     "Upload Supporting Documents",
+    accept_multiple_files=True,
     type=[
         "pdf",
         "docx",
@@ -44,265 +94,500 @@ uploaded_files = st.file_uploader(
         "jpg",
         "jpeg",
     ],
-    accept_multiple_files=True,
 )
 
-if st.button("Analyze Case", type="primary"):
+# ------------------------------------------------------------
+# Previous Chat History
+# ------------------------------------------------------------
 
-    if not user_prompt.strip():
-        st.error("Please describe your legal problem.")
-        st.stop()
+messages = MessageManager.get_messages(
+    st.session_state.current_session
+)
 
-    temp_paths = []
+for message in messages:
+
+    with st.chat_message(message["role"]):
+
+        st.markdown(message["content"])
+
+# ------------------------------------------------------------
+# Chat Input
+# ------------------------------------------------------------
+
+user_prompt = st.chat_input(
+    "Describe your legal issue..."
+)
+
+if user_prompt:
+
+    # Display immediately
+
+    with st.chat_message("user"):
+        st.markdown(user_prompt)
+
+    # Save user message
+
+    MessageManager.add_message(
+        session_id=st.session_state.current_session,
+        role="user",
+        content=user_prompt,
+    )
+
+    # Rename first chat automatically
+
+    messages = MessageManager.get_messages(
+        st.session_state.current_session
+    )
+
+    if len(messages) == 1:
+
+        SessionManager.rename_session(
+            st.session_state.current_session,
+            user_prompt[:40]
+        )
+
+    # Conversation Memory
+
+    previous_summary = SessionManager.get_summary(
+        st.session_state.current_session
+    )
+
+    recent_messages = ConversationManager.get_recent_messages(
+        st.session_state.current_session,
+        limit=6,
+    )
+
+    formatted_history = ConversationManager.format_history(
+        recent_messages,
+        previous_summary
+    )
+
+    # Save uploaded files permanently
+
+    if uploaded_files:
+
+        DocumentService.save_documents(
+            st.session_state.current_session,
+            uploaded_files
+        )
+
+    # Load all documents associated with this chat
+
+    documents = DocumentService.load_documents(
+        st.session_state.current_session
+    )
+
+    metadata = {
+        "total_files": len(documents),
+        "total_pages": len(documents),
+    }
+
+    # Progress UI
+
+    progress = st.progress(0)
+
+    status = st.empty()
+
+    def update_progress(message, value):
+
+        status.info(message)
+
+        progress.progress(value)
+
+    # ------------------------------------------------------------
+    # Run Legal AI Pipeline
+    # ------------------------------------------------------------
 
     try:
 
-        # ----------------------------------------------------
-        # Save Uploaded Files
-        # ----------------------------------------------------
+        with st.status(
+            "⚖️ Analyzing your legal case...",
+            expanded=True
+        ) as pipeline_status:
 
-        for uploaded_file in uploaded_files:
+            pipeline_status.write("📂 Loading uploaded documents...")
 
-            suffix = os.path.splitext(uploaded_file.name)[1]
-
-            with tempfile.NamedTemporaryFile(
-                delete=False,
-                suffix=suffix
-            ) as temp_file:
-
-                temp_file.write(uploaded_file.getbuffer())
-                temp_paths.append(temp_file.name)
-
-        progress = st.progress(0)
-        status = st.empty()
-
-        # ----------------------------------------------------
-        # Load Documents
-        # ----------------------------------------------------
-
-        status.info("Loading Documents...")
-
-        documents = []
-
-        for i, path in enumerate(temp_paths):
-
-            docs = FileLoader.load(
-                Path(path),
-                upload_order=i + 1,
+            context = LegalPipeline.run(
+                prompt=user_prompt,
+                documents=documents,
+                metadata=metadata,
+                history=recent_messages,
+                progress_callback=update_progress,
             )
 
-            documents.extend(docs)
-
-        metadata = {
-            "total_files": len(temp_paths),
-            "total_pages": len(documents),
-        }
-
-        # ----------------------------------------------------
-        # Input Collector
-        # ----------------------------------------------------
-
-        status.info("Collecting Inputs...")
-
-        input_collector = InputCollectorCrew()
-
-        context = input_collector.run(
-            prompt=user_prompt,
-            documents=documents,
-            metadata=metadata,
-        )
-
-        progress.progress(10)
-
-        # ----------------------------------------------------
-        # Analyzer
-        # ----------------------------------------------------
-
-        status.info("Analyzing Case...")
-
-        analyzer = AnalyzerCrew()
-
-        context.analysis = analyzer.run(context)
-
-        progress.progress(20)
-
-        # ----------------------------------------------------
-        # Missing Information
-        # ----------------------------------------------------
-
-        status.info("Checking Missing Information...")
-
-        missing = MissingInformationCrew()
-
-        context.missing_information = missing.run(context)
-
-        progress.progress(30)
-
-        # ----------------------------------------------------
-        # Classification
-        # ----------------------------------------------------
-
-        status.info("Classifying Legal Domain...")
-
-        classifier = ClassifierCrew()
-
-        context.classification = classifier.run(context)
-
-        progress.progress(40)
-
-        # ----------------------------------------------------
-        # Research
-        # ----------------------------------------------------
-
-        status.info("Performing Legal Research...")
-
-        researcher = ResearchCrew()
-
-        context.research_result = researcher.run(context)
-
-        progress.progress(55)
-
-        # ----------------------------------------------------
-        # Precedent Analysis
-        # ----------------------------------------------------
-
-        status.info("Finding Relevant Precedents...")
-
-        precedent = PrecedentCrew()
-
-        context.precedent_result = precedent.run(context)
-
-        progress.progress(70)
-
-        # ----------------------------------------------------
-        # Legal Reasoning
-        # ----------------------------------------------------
-
-        status.info("Generating Legal Reasoning...")
-
-        reasoning = LegalReasoningCrew()
-
-        context.reasoning_result = reasoning.run(context)
-
-        progress.progress(82)
-
-        # ----------------------------------------------------
-        # Draft Generation
-        # ----------------------------------------------------
-
-        status.info("Generating Legal Draft...")
-
-        drafter = DraftGeneratorCrew()
-
-        context.draft_result = drafter.run(context)
-
-        progress.progress(92)
-
-        # ----------------------------------------------------
-        # Verification
-        # ----------------------------------------------------
-
-        status.info("Verifying Final Response...")
-
-        verifier = VerificationCrew()
-
-        context.verification_result = verifier.run(context)
-
-        context.final_response = context.verification_result.final_answer
-
-        progress.progress(100)
-
-        status.success("Analysis Completed Successfully!")
-
-        st.divider()
-
-                # ----------------------------------------------------
-        # Display Results
-        # ----------------------------------------------------
-
-        with st.expander("📄 Case Summary", expanded=True):
-            if context.analysis:
-                st.write(context.analysis.summary)
-
-        with st.expander("⚖️ Legal Domain"):
-            if context.classification:
-                if hasattr(context.classification, "primary_domain"):
-                    st.write(context.classification.primary_domain)
-                else:
-                    st.write(context.classification)
-
-        with st.expander("❓ Missing Information"):
-            if context.missing_information:
-                st.json(context.missing_information.model_dump())
-
-        with st.expander("📚 Legal Research"):
-            if context.research_result:
-                if hasattr(context.research_result, "summary"):
-                    st.write(context.research_result.summary)
-                else:
-                    st.write(context.research_result)
-
-        with st.expander("🏛️ Relevant Precedents"):
-
-            if context.precedent_result:
-
-                for p in context.precedent_result.precedents:
-
-                    st.markdown(f"### {p.title}")
-
-                    st.write(f"**Citation:** {p.citation}")
-                    st.write(f"**Court:** {p.court}")
-                    st.write(f"**Year:** {p.year}")
-                    st.write(f"**Legal Principle:** {p.legal_principle}")
-                    st.write(f"**Summary:** {p.summary}")
-
-                    st.divider()
-
-        with st.expander("🧠 Legal Reasoning"):
-            if context.reasoning_result:
-                if hasattr(context.reasoning_result, "reasoning"):
-                    st.write(context.reasoning_result.reasoning)
-                else:
-                    st.write(context.reasoning_result)
-
-        with st.expander("📝 Draft"):
-            if context.draft_result:
-                if hasattr(context.draft_result, "draft_text"):
-                    st.write(context.draft_result.draft_text)
-                else:
-                    st.write(context.draft_result)
-
-        with st.expander("✅ Verification"):
-            if context.verification_result:
-                st.write(context.verification_result)
-
-        st.divider()
-
-        st.subheader("Final Verified Response")
+            # ----------------------------------------------------
+            # Update Conversation Summary
+            # ----------------------------------------------------
+
+            summary_crew = SummaryCrew()
+
+            summary_result = summary_crew.run(
+                previous_summary=previous_summary,
+                recent_messages=formatted_history,
+                final_answer=context.final_response,
+            )
+
+            SessionManager.update_summary(
+                st.session_state.current_session,
+                summary_result.model_dump_json(indent=2),
+            )
+
+        # ------------------------------------------------------------
+        # Save Assistant Response
+        # ------------------------------------------------------------
 
         if context.final_response:
-            st.write(context.final_response)
-        else:
-            st.info("Verification completed, but no final response was generated.")
 
-        st.download_button(
-            label="📥 Download Response",
-            data=context.final_response or "",
-            file_name="legal_response.txt",
-            mime="text/plain",
-        )
+            MessageManager.add_message(
+                session_id=st.session_state.current_session,
+                role="assistant",
+                content=context.final_response,
+            )
+
+        st.session_state.context = context
+
+        # ------------------------------------------------------------
+        # Display Assistant Response
+        # ------------------------------------------------------------
+
+        with st.chat_message("assistant"):
+
+            if context.final_response:
+
+                st.markdown(context.final_response)
+
+            else:
+
+                st.warning(
+                    "No verified response was generated."
+                )
+
+        st.divider()
+
+        # ------------------------------------------------------------
+        # Detailed Analysis
+        # ------------------------------------------------------------
+
+        st.subheader("📚 Detailed Analysis")
+
+        with st.expander(
+            "📄 Case Summary",
+            expanded=False
+        ):
+
+            if getattr(context, "analysis", None):
+
+                if hasattr(context.analysis, "summary"):
+
+                    st.write(context.analysis.summary)
+
+                else:
+
+                    st.write(context.analysis)
+
+        with st.expander(
+            "⚖️ Legal Domain"
+        ):
+
+            if getattr(context, "classification", None):
+
+                if hasattr(
+                    context.classification,
+                    "primary_domain"
+                ):
+
+                    st.write(
+                        context.classification.primary_domain
+                    )
+
+                else:
+
+                    st.write(
+                        context.classification
+                    )
+
+        with st.expander(
+            "❓ Missing Information"
+        ):
+
+            if getattr(
+                context,
+                "missing_information",
+                None,
+            ):
+
+                if hasattr(
+                    context.missing_information,
+                    "model_dump",
+                ):
+
+                    st.json(
+                        context.missing_information.model_dump()
+                    )
+
+                else:
+
+                    st.write(
+                        context.missing_information
+                    )
+
+        with st.expander(
+            "📚 Legal Research"
+        ):
+
+            if getattr(
+                context,
+                "research_result",
+                None,
+            ):
+
+                if hasattr(
+                    context.research_result,
+                    "summary",
+                ):
+
+                    st.write(
+                        context.research_result.summary
+                    )
+
+                else:
+
+                    st.write(
+                        context.research_result
+                    )
+
+        # ------------------------------------------------------------
+        # Relevant Precedents
+        # ------------------------------------------------------------
+
+        with st.expander(
+            "🏛️ Relevant Precedents"
+        ):
+
+            if getattr(
+                context,
+                "precedent_result",
+                None,
+            ):
+
+                precedents = getattr(
+                    context.precedent_result,
+                    "precedents",
+                    [],
+                )
+
+                if precedents:
+
+                    for precedent in precedents:
+
+                        st.markdown(
+                            f"### {precedent.title}"
+                        )
+
+                        st.write(
+                            f"**Citation:** {precedent.citation}"
+                        )
+
+                        st.write(
+                            f"**Court:** {precedent.court}"
+                        )
+
+                        st.write(
+                            f"**Year:** {precedent.year}"
+                        )
+
+                        st.write(
+                            f"**Legal Principle:** "
+                            f"{precedent.legal_principle}"
+                        )
+
+                        st.write(
+                            f"**Summary:** "
+                            f"{precedent.summary}"
+                        )
+
+                        st.divider()
+
+                else:
+
+                    st.info(
+                        "No relevant precedents found."
+                    )
+
+        # ------------------------------------------------------------
+        # Legal Reasoning
+        # ------------------------------------------------------------
+
+        with st.expander(
+            "🧠 Legal Reasoning"
+        ):
+
+            if getattr(
+                context,
+                "reasoning_result",
+                None,
+            ):
+
+                reasoning = context.reasoning_result
+
+                if hasattr(
+                    reasoning,
+                    "reasoning",
+                ):
+
+                    st.write(
+                        reasoning.reasoning
+                    )
+
+                else:
+
+                    st.write(reasoning)
+
+        # ------------------------------------------------------------
+        # Draft
+        # ------------------------------------------------------------
+
+        with st.expander(
+            "📝 Draft"
+        ):
+
+            if getattr(
+                context,
+                "draft_result",
+                None,
+            ):
+
+                draft = context.draft_result
+
+                if hasattr(
+                    draft,
+                    "draft_text",
+                ):
+
+                    st.write(
+                        draft.draft_text
+                    )
+
+                elif hasattr(
+                    draft,
+                    "document",
+                ):
+
+                    st.write(
+                        draft.document
+                    )
+
+                else:
+
+                    st.write(draft)
+
+        # ------------------------------------------------------------
+        # Verification
+        # ------------------------------------------------------------
+
+        with st.expander(
+            "✅ Verification"
+        ):
+
+            if getattr(
+                context,
+                "verification_result",
+                None,
+            ):
+
+                verification = context.verification_result
+
+                if hasattr(
+                    verification,
+                    "model_dump",
+                ):
+
+                    st.json(
+                        verification.model_dump()
+                    )
+
+                else:
+
+                    st.write(
+                        verification
+                    )
+
+        with st.expander("⚡ Pipeline Execution Metrics"):
+
+            if context.execution_metrics:
+
+                for metric in context.execution_metrics:
+
+                    col1, col2, col3 = st.columns([3, 2, 1])
+
+                    with col1:
+                        st.write(metric.agent)
+
+                    with col2:
+                        st.write(f"{metric.duration:.2f} sec")
+
+                    with col3:
+
+                        if metric.success:
+                            st.success("✓")
+                        else:
+                            st.error("✗")
+
+        # ------------------------------------------------------------
+        # Download Final Response
+        # ------------------------------------------------------------
+
+        if context.final_response:
+
+            st.download_button(
+                label="📥 Download Final Response",
+                data=context.final_response,
+                file_name="legal_response.txt",
+                mime="text/plain",
+                use_container_width=True,
+            )
+
+        progress.empty()
+        status.empty()
+
+        if getattr(context, 'research_result', None) and getattr(context.research_result, 'citations', None):
+
+            st.divider()
+
+            st.subheader("📚 Legal References")
+
+            for citation in context.research_result.citations:
+
+                st.markdown(
+                    f"""
+        **{citation.title}**
+
+        Source: {citation.source}
+
+        Section: {citation.section}
+
+        Page: {citation.page}
+
+        Reason:
+        {citation.relevance}
+        """
+                )
+
+    # ------------------------------------------------------------
+    # Error Handling
+    # ------------------------------------------------------------
 
     except Exception as e:
 
-        st.error(f"An error occurred:\n\n{e}")
+        progress.empty()
+        status.empty()
 
-        st.exception(e)
+        st.error(
+            "An unexpected error occurred while "
+            "processing your legal request."
+        )
 
-    finally:
-
-        for path in temp_paths:
-
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        with st.expander(
+            "Show Error Details"
+        ):
+            st.exception(e)
